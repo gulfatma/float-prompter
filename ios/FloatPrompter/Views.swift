@@ -181,6 +181,7 @@ struct PrompterView: View {
     @EnvironmentObject var store: ScriptStore
     @EnvironmentObject var engine: PrompterEngine
     @State private var editing: EditTarget?
+    @State private var recording = false
 
     private var script: Script? { store.script(scriptID) }
 
@@ -202,6 +203,18 @@ struct PrompterView: View {
                 }
 
                 Button {
+                    if engine.isPiPActive { engine.togglePiP() }
+                    engine.pause()
+                    recording = true
+                } label: {
+                    Label("Record with camera", systemImage: "record.circle")
+                        .font(.headline)
+                        .frame(maxWidth: .infinity, minHeight: 54)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+
+                Button {
                     engine.togglePiP()
                 } label: {
                     Label(engine.isPiPActive ? "Close floating window" : "Start floating window",
@@ -209,10 +222,12 @@ struct PrompterView: View {
                         .font(.headline)
                         .frame(maxWidth: .infinity, minHeight: 50)
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.bordered)
                 .tint(promptYellow)
-                .foregroundStyle(.black)
                 .disabled(!engine.pipPossible && !engine.isPiPActive)
+                Text("Floating window दूसरे apps (जैसे Instagram, Zoom) के ऊपर काम करती है। iPhone के Camera app में iOS इसे रोक देता है, उसके लिए ऊपर वाला **Record with camera** इस्तेमाल करें।")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
 
                 if let m = engine.message {
                     Text(m).font(.footnote).foregroundStyle(.red)
@@ -232,6 +247,13 @@ struct PrompterView: View {
         }
         .sheet(item: $editing) { target in
             EditorView(original: target.script)
+        }
+        .fullScreenCover(isPresented: $recording) {
+            if let s = script {
+                RecordView(script: s)
+                    .environmentObject(store)
+                    .environmentObject(engine)
+            }
         }
         .onAppear {
             if let s = script { engine.load(script: s, settings: store.settings, keepTime: true) }
@@ -297,6 +319,29 @@ struct PrompterView: View {
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Video quality").bold()
+                Picker("Video quality", selection: $store.settings.quality) {
+                    ForEach(VideoQuality.allCases) { Text($0.label).tag($0) }
+                }
+                .pickerStyle(.segmented)
+            }
+            Toggle(isOn: $store.settings.hdr) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("HDR video").bold()
+                    Text("iPhone Camera app जैसा। Colors ज़्यादा bright और rich।")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Toggle(isOn: $store.settings.mirrorVideo) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Mirror video (selfie)").bold()
+                    Text("Camera app की तरह front video को mirror करके save करें।")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
+            }
             Toggle(isOn: $store.settings.mirror) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Mirror text").bold()
@@ -313,12 +358,12 @@ struct PrompterView: View {
     private var stepsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("कैसे इस्तेमाल करें").bold()
-            Text("1. **Start floating window** दबाएँ।")
-            Text("2. Home पर जाएँ और **Camera** खोलें (front camera, Video)।")
-            Text("3. Window को front camera के पास खींचें। Pinch करके छोटा/बड़ा करें।")
-            Text("4. Recording शुरू करें → window पर tap → **▶**। Countdown के बाद text चलेगा।")
-            Text("5. **⏸** pause, **⏪ / ⏩** text पीछे/आगे।")
-            Text("6. Script बदलनी हो तो window का ⧉ button दबाकर app खोलें।")
+            Text("1. **Record with camera** दबाएँ। पूरी screen पर आपका camera दिखेगा।")
+            Text("2. Text window को उंगली से front camera के पास खींचें। Pinch करके छोटा/बड़ा करें।")
+            Text("3. लाल **Record** button दबाएँ → countdown → recording शुरू और text चलने लगेगा।")
+            Text("4. Window पर tap = pause/play। नीचे के buttons से text पीछे/आगे।")
+            Text("5. फिर से लाल button = stop। Video अपने-आप **Photos** में save होगी।")
+            Text("6. Phone horizontal करें तो camera और text दोनों घूम जाएँगे।")
         }
         .font(.subheadline)
         .padding()

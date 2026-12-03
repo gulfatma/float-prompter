@@ -78,9 +78,11 @@ struct PrompterLayout {
     // MARK: drawing
 
     /// Draws one frame. Context must be UIKit-style (origin top-left) and pushed with UIGraphicsPushContext.
-    func draw(in ctx: CGContext, t: Double, timing: Timing, playing: Bool, mirror: Bool) {
+    func draw(in ctx: CGContext, t: Double, timing: Timing, playing: Bool, mirror: Bool,
+              background: UIColor = .black) {
         let LW = Self.LW, LH = Self.LH
-        ctx.setFillColor(UIColor.black.cgColor)
+        ctx.clear(CGRect(x: 0, y: 0, width: LW, height: LH))
+        ctx.setFillColor(background.cgColor)
         ctx.fill(CGRect(x: 0, y: 0, width: LW, height: LH))
 
         ctx.saveGState()
@@ -138,7 +140,7 @@ struct PrompterLayout {
         ctx.restoreGState()
 
         // soft fade at the bottom edge
-        let colors = [UIColor.black.withAlphaComponent(0).cgColor, UIColor.black.cgColor] as CFArray
+        let colors = [background.withAlphaComponent(0).cgColor, background.cgColor] as CFArray
         if let g = CGGradient(colorsSpace: CGColorSpaceCreateDeviceRGB(), colors: colors, locations: [0, 1]) {
             ctx.drawLinearGradient(g, start: CGPoint(x: 0, y: LH - 70), end: CGPoint(x: 0, y: LH), options: [])
         }

@@ -24,8 +24,10 @@ final class PrompterEngine: NSObject, ObservableObject {
     private let motion = CMMotionManager()
 
     private var scriptID: UUID?
-    private var layout: PrompterLayout?
-    private var timing: Timing?
+    private(set) var layout: PrompterLayout?
+    private(set) var timing: Timing?
+    /// While the in-app camera is open, the floating-window layer is not drawn (saves power).
+    var renderingPaused = false
     private var settings = PrompterSettings()
 
     /// 0 = vertical, 90 / -90 = horizontal (which way the phone is turned)
@@ -199,6 +201,7 @@ final class PrompterEngine: NSObject, ObservableObject {
             pip?.invalidatePlaybackState()
         }
         updateRotation()
+        if renderingPaused { return }
         guard isPlaying || dirty else { return }
         dirty = false
         render(layout: layout, timing: timing, t: t)

@@ -37,12 +37,43 @@ enum OrientationMode: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum VideoQuality: String, Codable, CaseIterable, Identifiable {
+    case uhd30, uhd60, hd30
+    var id: String { rawValue }
+    var label: String {
+        switch self {
+        case .uhd30: return "4K · 30"
+        case .uhd60: return "4K · 60"
+        case .hd30: return "1080p · 30"
+        }
+    }
+    var maxWidth: Int32 { self == .hd30 ? 1920 : 3840 }
+    var fps: Double { self == .uhd60 ? 60 : 30 }
+}
+
 struct PrompterSettings: Codable, Equatable {
     var wpm: Double = 140
     var lines: Int = 3
     var countdown: Int = 5
     var mirror: Bool = false
     var orientation: OrientationMode = .auto
+    var quality: VideoQuality = .uhd30
+    var hdr: Bool = true
+    var mirrorVideo: Bool = true
+
+    init() {}
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        wpm = try c.decodeIfPresent(Double.self, forKey: .wpm) ?? 140
+        lines = try c.decodeIfPresent(Int.self, forKey: .lines) ?? 3
+        countdown = try c.decodeIfPresent(Int.self, forKey: .countdown) ?? 5
+        mirror = try c.decodeIfPresent(Bool.self, forKey: .mirror) ?? false
+        orientation = try c.decodeIfPresent(OrientationMode.self, forKey: .orientation) ?? .auto
+        quality = try c.decodeIfPresent(VideoQuality.self, forKey: .quality) ?? .uhd30
+        hdr = try c.decodeIfPresent(Bool.self, forKey: .hdr) ?? true
+        mirrorVideo = try c.decodeIfPresent(Bool.self, forKey: .mirrorVideo) ?? true
+    }
 }
 
 final class ScriptStore: ObservableObject {
