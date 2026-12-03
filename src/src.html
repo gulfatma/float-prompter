@@ -1,0 +1,468 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
+<meta name="apple-mobile-web-app-title" content="Prompter">
+<meta name="theme-color" content="#0e0d0b">
+<title>Float Prompter</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Hind:wght@400;500;600;700&display=swap">
+<style>
+/* Layout: one column, three screens (scripts, editor, prompter); studio-dark, yellow = highlight colour */
+:root{
+  --bg:#0e0d0b; --surface:#1a1916; --surface2:#24221e; --line:#34312b;
+  --fg:#f3efe6; --muted:#a39d90; --accent:#ffd23f; --accent-ink:#1a1500; --danger:#ff7a6b;
+  --font:"Hind","Kohinoor Devanagari",-apple-system,system-ui,sans-serif;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--fg);font:16px/1.45 var(--font);-webkit-tap-highlight-color:transparent}
+.wrap{max-width:620px;margin:0 auto;padding-top:max(14px,env(safe-area-inset-top,0px));padding-bottom:max(28px,env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px));display:flex;flex-direction:column;gap:16px}
+[hidden]{display:none!important}
+header{display:flex;align-items:center;gap:12px;min-height:44px}
+header h1{font-size:22px;margin:0;font-weight:700;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.logo{width:30px;height:30px;border-radius:8px;background:var(--accent);color:var(--accent-ink);display:grid;place-items:center;font-weight:700;font-size:17px;flex:none}
+button{font:inherit;color:inherit;border:0;background:none;cursor:pointer}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:46px;padding:0 18px;border-radius:12px;background:var(--surface2);font-weight:600;border:1px solid var(--line)}
+.btn.primary{background:var(--accent);color:var(--accent-ink);border-color:var(--accent)}
+.btn.big{width:100%;min-height:56px;font-size:18px}
+.btn.ghost{background:none}
+.btn.danger{color:var(--danger)}
+.btn:disabled{opacity:.45}
+.btn:focus-visible,.seg button:focus-visible,.item:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.back{min-height:44px;min-width:44px;padding:0 10px;border-radius:10px;font-size:15px;color:var(--muted);font-weight:600}
+.note{color:var(--muted);font-size:14px;margin:0}
+.list{display:flex;flex-direction:column;gap:10px}
+.item{display:flex;gap:12px;align-items:center;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
+.item .t{font-weight:600;font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.item .m{color:var(--muted);font-size:13px}
+.item .txt{flex:1;min-width:0}
+.item .go{color:var(--accent);font-weight:700;font-size:20px}
+.count{font-variant-numeric:tabular-nums;color:var(--muted);font-size:14px}
+label.f{display:flex;flex-direction:column;gap:6px;font-weight:600;font-size:14px;color:var(--muted)}
+input[type=text],textarea{width:100%;font:inherit;color:var(--fg);background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:12px 14px;font-size:17px}
+textarea{min-height:46vh;resize:vertical;line-height:1.55}
+input[type=text]:focus,textarea:focus{outline:2px solid var(--accent);outline-offset:0;border-color:transparent}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.row>.btn{flex:1}
+mark{background:none;color:var(--accent);font-weight:700}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:16px}
+.set{display:flex;flex-direction:column;gap:8px}
+.set .lab{display:flex;justify-content:space-between;align-items:baseline;font-weight:600}
+.set .lab span{color:var(--accent);font-variant-numeric:tabular-nums}
+.seg{display:flex;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:3px;gap:3px}
+.seg button{flex:1;min-height:40px;border-radius:9px;font-weight:600;color:var(--muted);font-size:15px}
+.seg button[aria-pressed=true]{background:var(--surface2);color:var(--fg);box-shadow:inset 0 0 0 1px var(--accent)}
+input[type=range]{width:100%;accent-color:var(--accent);height:32px}
+.stage{position:relative;border-radius:14px;overflow:hidden;background:#000;border:1px solid var(--line)}
+.stage canvas,.stage video{display:block;width:100%;height:auto;background:#000}
+.stage .tap{position:absolute;inset:0;display:flex;align-items:flex-end;justify-content:flex-end;padding:10px}
+.stage .tap b{background:rgba(0,0,0,.55);border:1px solid rgba(255,255,255,.25);border-radius:999px;padding:8px 18px;font-size:15px;color:#fff}
+.bar{height:8px;border-radius:99px;background:var(--bg);overflow:hidden;border:1px solid var(--line)}
+.bar i{display:block;height:100%;width:0;background:var(--accent);transition:width .15s}
+ol.steps{margin:0;padding-left:22px;display:flex;flex-direction:column;gap:8px}
+ol.steps li::marker{color:var(--accent);font-weight:700}
+.hi{color:var(--accent);font-weight:700}
+.warn{border:1px solid var(--danger);color:var(--fg);background:rgba(255,122,107,.08);border-radius:12px;padding:12px 14px;font-size:14px}
+.tag{font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:var(--accent)}
+.toggle{display:flex;align-items:center;justify-content:space-between;gap:12px;font-weight:600}
+.toggle small{display:block;color:var(--muted);font-weight:400;font-size:13px}
+.sw{position:relative;width:52px;height:32px;flex:none}
+.sw input{position:absolute;opacity:0;inset:0;margin:0;cursor:pointer}
+.sw i{position:absolute;inset:0;border-radius:99px;background:var(--surface2);border:1px solid var(--line);transition:.2s}
+.sw i::after{content:"";position:absolute;top:3px;left:3px;width:24px;height:24px;border-radius:50%;background:var(--muted);transition:.2s}
+.sw input:checked+i{background:var(--accent)}
+.sw input:checked+i::after{left:23px;background:var(--accent-ink)}
+.sw input:focus-visible+i{outline:2px solid var(--accent);outline-offset:2px}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom,0px));transform:translateX(-50%);background:var(--accent);color:var(--accent-ink);font-weight:700;padding:10px 18px;border-radius:99px;z-index:20}
+@media (prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<!-- ========== SCREEN 1: scripts ========== -->
+<section id="vList">
+  <header><div class="logo" aria-hidden="true">P</div><h1>My Scripts</h1><span class="count" id="countLbl"></span></header>
+  <div style="display:flex;flex-direction:column;gap:14px">
+    <button class="btn primary big" id="newBtn">+ New script</button>
+    <div class="list" id="list"></div>
+    <p class="note">10 scripts तक save होती हैं। 11वीं save करते ही सबसे पुरानी अपने-आप delete हो जाती है।</p>
+  </div>
+</section>
+
+<!-- ========== SCREEN 2: editor ========== -->
+<section id="vEdit" hidden>
+  <header><button class="back" id="editBack">‹ Scripts</button><h1 id="editHead">New script</h1></header>
+  <div style="display:flex;flex-direction:column;gap:14px">
+    <label class="f" for="titleIn">Title<input type="text" id="titleIn" placeholder="e.g. Skincare reel" autocomplete="off"></label>
+    <label class="f" for="textIn">Script
+      <textarea id="textIn" placeholder="Paste or type your script here… (Hindi, English या mix)"></textarea></label>
+    <p class="note">Main point को <span class="hi">yellow</span> करने के लिए: text select करें और <b>Highlight</b> दबाएँ। (या खुद लिखें: <code>**main point**</code>)</p>
+    <div class="row">
+      <button class="btn" id="hlBtn"><span class="hi">■</span> Highlight</button>
+      <button class="btn" id="pasteBtn">Paste</button>
+    </div>
+    <div class="row">
+      <button class="btn danger ghost" id="delBtn">Delete</button>
+      <button class="btn primary" id="saveBtn">Save &amp; open prompter</button>
+    </div>
+  </div>
+</section>
+
+<!-- ========== SCREEN 3: prompter ========== -->
+<section id="vPrompt" hidden>
+  <header><button class="back" id="promptBack">‹ Scripts</button><h1 id="promptHead"></h1><button class="back" id="editBtn">Edit</button></header>
+  <div style="display:flex;flex-direction:column;gap:16px">
+
+    <div class="stage" id="stage">
+      <canvas id="pv" width="960" height="540" aria-label="Teleprompter preview"></canvas>
+      <button class="tap" id="pvTap" aria-label="Play or pause preview"><b id="pvTapLbl">▶ Preview</b></button>
+    </div>
+    <p class="note" style="margin-top:-8px">Preview पर tap = play/pause. Speed यहीं check कर लें।</p>
+
+    <div class="card">
+      <div class="set">
+        <div class="lab">Speed <span id="spdLbl"></span></div>
+        <input type="range" id="spd" min="60" max="260" step="5" aria-label="Speed in words per minute">
+      </div>
+      <div class="set"><div class="lab">Lines in window</div>
+        <div class="seg" id="segLines"><button data-v="2">2</button><button data-v="3">3</button><button data-v="4">4</button></div></div>
+      <div class="set"><div class="lab">Countdown</div>
+        <div class="seg" id="segCd"><button data-v="5">5‑4‑3‑2‑1</button><button data-v="3">3‑2‑1</button><button data-v="0">Off</button></div></div>
+      <div class="set"><div class="lab">Phone position <span id="oriLbl"></span></div>
+        <div class="seg" id="segOri"><button data-v="auto">Auto</button><button data-v="portrait">Vertical</button><button data-v="landscape">Horizontal</button></div></div>
+      <label class="toggle"><span>Mirror text<small>सिर्फ़ glass वाले prompter के लिए। आपको इसकी ज़रूरत नहीं।</small></span>
+        <span class="sw"><input type="checkbox" id="mirror"><i></i></span></label>
+    </div>
+
+    <button class="btn primary big" id="makeBtn">Create floating window</button>
+    <div id="progBox" hidden style="display:flex;flex-direction:column;gap:8px">
+      <div class="bar"><i id="prog"></i></div><p class="note" id="progLbl">Preparing…</p>
+    </div>
+    <div class="warn" id="errBox" hidden></div>
+
+    <div id="floatBox" hidden style="display:flex;flex-direction:column;gap:14px">
+      <span class="tag">Floating window ready</span>
+      <div class="stage"><video id="vid" playsinline muted controls autopictureinpicture preload="auto"></video></div>
+      <div class="warn" id="staleBox" hidden>Settings बदल गईं। नया window बनाने के लिए फिर से <b>Create floating window</b> दबाएँ।</div>
+      <button class="btn primary big" id="floatBtn">⧉ Float over camera</button>
+      <ol class="steps">
+        <li>ऊपर <b>Float over camera</b> दबाएँ। एक छोटी window बन जाएगी।</li>
+        <li>अब <b>Camera</b> app खोलें (front camera, Video mode)। Window ऊपर तैरती रहेगी।</li>
+        <li>Window को उंगली से front camera के पास (ऊपर) खींचें। Pinch करके बड़ा या छोटा करें।</li>
+        <li>Recording शुरू करें, फिर window पर tap करें और <b>▶</b> दबाएँ। Countdown के बाद text चलेगा।</li>
+        <li>Window पर tap करके pause/play करें। ⏪ / ⏩ buttons से text पीछे या आगे करें।</li>
+      </ol>
+    </div>
+  </div>
+</section>
+</div>
+<div class="toast" id="toast" hidden></div>
+
+<script>/*MUXER*/</script>
+<script>
+"use strict";
+const $=s=>document.querySelector(s);
+const MAX_SCRIPTS=10, FPS=30, LW=960, LH=540;
+const YELLOW="#FFD23F", WHITE="#FFFFFF";
+const CANVAS_FONT='"Hind","Kohinoor Devanagari",-apple-system,system-ui,sans-serif';
+
+/* ---------- storage ---------- */
+function load(k,d){try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
+function store(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
+let scripts=load("fp_scripts",null);
+const settings=Object.assign({wpm:140,lines:3,cd:5,ori:"auto",mirror:false},load("fp_settings",{}));
+if(!Array.isArray(scripts)){
+  scripts=[{id:"ex1",title:"Example – Morning routine",updated:Date.now(),
+    text:"Hi everyone, welcome back to my channel!\nआज मैं आपको बताने वाली हूँ मेरी **5-minute morning routine** के बारे में।\nThe first step is simple: **drink one glass of water** right after you wake up.\nइससे body hydrate होती है और energy मिलती है।\nSecond, take **two minutes for deep breathing.**\nAnd finally, write down **one goal for the day.**\nअगर video पसंद आई तो **like और subscribe** ज़रूर करें। See you soon!"}];
+  store("fp_scripts",scripts);
+}
+function saveScripts(){scripts.sort((a,b)=>b.updated-a.updated);while(scripts.length>MAX_SCRIPTS)scripts.pop();store("fp_scripts",scripts)}
+function saveSettings(){store("fp_settings",settings)}
+
+/* ---------- views ---------- */
+let cur=null;
+function show(v){for(const id of["vList","vEdit","vPrompt"])$("#"+id).hidden=id!==v;window.scrollTo(0,0);if(v!=="vPrompt")stopPreview()}
+function toast(m){const t=$("#toast");t.textContent=m;t.hidden=false;clearTimeout(toast.h);toast.h=setTimeout(()=>t.hidden=true,1800)}
+function ago(ts){const d=Date.now()-ts,m=Math.round(d/60000);if(m<1)return"just now";if(m<60)return m+" min ago";const h=Math.round(m/60);if(h<24)return h+" h ago";return Math.round(h/24)+" days ago"}
+function wordsOf(t){return(t.replace(/\*\*/g," ").match(/\S+/g)||[]).length}
+function renderList(){
+  const L=$("#list");L.textContent="";
+  $("#countLbl").textContent=scripts.length+" / "+MAX_SCRIPTS;
+  scripts.sort((a,b)=>b.updated-a.updated);
+  for(const s of scripts){
+    const b=document.createElement("button");b.className="item";
+    const d=document.createElement("div");d.className="txt";
+    const t=document.createElement("div");t.className="t";t.textContent=s.title||"Untitled";
+    const m=document.createElement("div");m.className="m";const w=wordsOf(s.text);
+    m.textContent=w+" words · ~"+Math.max(1,Math.round(w/settings.wpm*60))+" sec · "+ago(s.updated);
+    d.append(t,m);const g=document.createElement("span");g.className="go";g.textContent="›";
+    b.append(d,g);b.onclick=()=>openPrompt(s.id);L.append(b);
+  }
+}
+function openEdit(id){
+  cur=id?scripts.find(s=>s.id===id):null;
+  $("#editHead").textContent=cur?"Edit script":"New script";
+  $("#titleIn").value=cur?cur.title:"";$("#textIn").value=cur?cur.text:"";
+  $("#delBtn").hidden=!cur;show("vEdit");
+}
+$("#newBtn").onclick=()=>openEdit(null);
+$("#editBack").onclick=()=>{renderList();show("vList")};
+$("#promptBack").onclick=()=>{renderList();show("vList")};
+$("#editBtn").onclick=()=>openEdit(cur&&cur.id);
+$("#hlBtn").onclick=()=>{
+  const ta=$("#textIn"),a=ta.selectionStart,b=ta.selectionEnd;
+  if(a===b){toast("पहले text select करें");return}
+  const v=ta.value,sel=v.slice(a,b);
+  if(/^\*\*[\s\S]*\*\*$/.test(sel)){ta.value=v.slice(0,a)+sel.slice(2,-2)+v.slice(b);}
+  else{const inner=sel.replace(/\*\*/g,"");ta.value=v.slice(0,a)+"**"+inner+"**"+v.slice(b);}
+  ta.focus();
+};
+$("#pasteBtn").onclick=async()=>{
+  try{const t=await navigator.clipboard.readText();if(!t){toast("Clipboard खाली है");return}
+    const ta=$("#textIn"),a=ta.selectionStart,b=ta.selectionEnd;ta.value=ta.value.slice(0,a)+t+ta.value.slice(b);toast("Pasted")}
+  catch(e){toast("Textbox में long-press करके Paste करें")}
+};
+$("#saveBtn").onclick=()=>{
+  const text=$("#textIn").value.trim();if(!text){toast("Script खाली है");return}
+  const title=$("#titleIn").value.trim()||text.replace(/\*\*/g,"").split(/\s+/).slice(0,5).join(" ");
+  if(cur){cur.title=title;cur.text=text;cur.updated=Date.now()}
+  else{cur={id:"s"+Date.now().toString(36),title,text,updated:Date.now()};scripts.unshift(cur)}
+  const before=scripts.length;saveScripts();
+  if(before>MAX_SCRIPTS)toast("Saved · सबसे पुरानी script हटा दी गई");else toast("Saved");
+  openPrompt(cur.id);
+};
+$("#delBtn").onclick=()=>{
+  const b=$("#delBtn");
+  if(b.dataset.armed!=="1"){b.dataset.armed="1";b.textContent="Tap again to delete";setTimeout(()=>{b.dataset.armed="";b.textContent="Delete"},3000);return}
+  scripts=scripts.filter(s=>s!==cur);saveScripts();cur=null;b.dataset.armed="";b.textContent="Delete";renderList();show("vList");toast("Deleted");
+};
+
+/* ---------- text layout ---------- */
+const mctx=document.createElement("canvas").getContext("2d");
+function geom(){
+  const padY=26,padX=44,lineH=(LH-2*padY)/settings.lines,size=Math.round(lineH*.6);
+  return{padY,padX,lineH,size,maxW:LW-2*padX};
+}
+function fontFor(hl,size){return(hl?"700 ":"600 ")+size+"px "+CANVAS_FONT}
+function layout(text){
+  const g=geom(),out=[];let hl=false,words=0;
+  for(const para of text.replace(/\r/g,"").split("\n")){
+    const toks=[];
+    for(const part of para.split(/(\*\*)/)){
+      if(part==="**"){hl=!hl;continue}
+      for(const w of part.split(/\s+/))if(w)toks.push({w,hl});
+    }
+    if(!toks.length){if(out.length&&out[out.length-1].length)out.push([]);continue}
+    words+=toks.length;
+    let line=[],width=0;
+    for(const t of toks){
+      mctx.font=fontFor(t.hl,g.size);
+      const ww=mctx.measureText(t.w).width,sp=mctx.measureText(" ").width;
+      const add=(line.length?sp:0)+ww;
+      if(line.length&&width+add>g.maxW){out.push(line);line=[];width=0}
+      line.push({w:t.w,hl:t.hl,ww});width+=(line.length>1?sp:0)+ww;
+    }
+    if(line.length)out.push(line);
+  }
+  while(out.length&&!out[out.length-1].length)out.pop();
+  return{lines:out,words,g};
+}
+function timing(L){
+  const intro=.4,cd=settings.cd,hold=.5;
+  const speak=Math.max(2,L.words/settings.wpm*60);
+  const scrollH=L.lines.length*L.g.lineH;
+  const pps=scrollH/speak;
+  return{intro,cd,hold,pps,start:intro+cd+hold,total:intro+cd+hold+speak+1.5};
+}
+
+/* ---------- frame drawing (logical 960x540, upright) ---------- */
+function drawFrame(ctx,L,T,t,opt){
+  const g=L.g;
+  ctx.fillStyle="#000";ctx.fillRect(0,0,LW,LH);
+  ctx.save();
+  if(opt.mirror){ctx.translate(LW,0);ctx.scale(-1,1)}
+  ctx.textBaseline="middle";ctx.textAlign="left";
+  if(t<T.intro&&!opt.live){
+    ctx.fillStyle=YELLOW;ctx.font="700 64px "+CANVAS_FONT;ctx.textAlign="center";
+    ctx.fillText("▶  Tap play to start",LW/2,LH/2-20);
+    ctx.fillStyle="#bbb";ctx.font="500 34px "+CANVAS_FONT;ctx.fillText(T.cd?T.cd+" sec countdown":"No countdown",LW/2,LH/2+50);
+  }else if(t<T.intro+T.cd){
+    const n=Math.ceil(T.intro+T.cd-t);
+    ctx.fillStyle=YELLOW;ctx.font="700 260px "+CANVAS_FONT;ctx.textAlign="center";ctx.fillText(String(n),LW/2,LH/2+14);
+  }else{
+    const s=Math.max(0,t-T.start),off=s*T.pps;
+    const first=Math.max(0,Math.floor(off/g.lineH)-1),last=Math.min(L.lines.length,first+settings.lines+3);
+    for(let i=first;i<last;i++){
+      const line=L.lines[i];if(!line.length)continue;
+      const y=g.padY+i*g.lineH-off+g.lineH/2;
+      if(y<-g.lineH||y>LH+g.lineH)continue;
+      mctx.font=fontFor(false,g.size);const sp=mctx.measureText(" ").width;
+      let w=0;line.forEach((r,j)=>w+=r.ww+(j?sp:0));
+      let x=(LW-w)/2;
+      for(const r of line){ctx.font=fontFor(r.hl,g.size);ctx.fillStyle=r.hl?YELLOW:WHITE;ctx.fillText(r.w,x,y);x+=r.ww+sp}
+    }
+    if(off>L.lines.length*g.lineH){ctx.fillStyle="#777";ctx.font="600 44px "+CANVAS_FONT;ctx.textAlign="center";ctx.fillText("— End —",LW/2,LH/2)}
+    // reading marker
+    const my=g.padY+g.lineH/2;ctx.fillStyle=YELLOW;ctx.beginPath();ctx.moveTo(8,my-14);ctx.lineTo(24,my);ctx.lineTo(8,my+14);ctx.fill();
+  }
+  ctx.restore();
+  // soft fade at bottom edge
+  const gr=ctx.createLinearGradient(0,LH-70,0,LH);gr.addColorStop(0,"rgba(0,0,0,0)");gr.addColorStop(1,"rgba(0,0,0,1)");
+  ctx.fillStyle=gr;ctx.fillRect(0,LH-70,LW,70);
+}
+
+/* ---------- orientation ---------- */
+function detectOri(){
+  if(settings.ori!=="auto")return settings.ori;
+  return matchMedia("(orientation: landscape)").matches?"landscape":"portrait";
+}
+function angle(){
+  let a=(screen.orientation&&typeof screen.orientation.angle==="number")?screen.orientation.angle:(window.orientation||0);
+  return a===270?-90:a;
+}
+function updOri(){
+  const o=detectOri();
+  $("#oriLbl").textContent=(settings.ori==="auto"?"detected: ":"")+(o==="landscape"?"Horizontal":"Vertical");
+}
+addEventListener("orientationchange",()=>setTimeout(()=>{updOri();markStale()},300));
+matchMedia("(orientation: landscape)").addEventListener?.("change",()=>{updOri();markStale()});
+
+/* ---------- prompter screen ---------- */
+let L=null,T=null;
+function rebuild(){
+  if(!cur)return;
+  L=layout(cur.text);T=timing(L);
+  $("#spdLbl").textContent=settings.wpm+" words/min · ~"+Math.round(T.total)+" sec";
+  if(!pvPlaying)drawPreviewStill();
+}
+function openPrompt(id){
+  cur=scripts.find(s=>s.id===id);if(!cur)return;
+  $("#promptHead").textContent=cur.title||"Untitled";
+  $("#floatBox").hidden=true;$("#errBox").hidden=true;$("#progBox").hidden=true;
+  syncControls();show("vPrompt");
+  pvT=0;rebuild();
+}
+function syncControls(){
+  $("#spd").value=settings.wpm;
+  for(const[sel,key]of[["#segLines","lines"],["#segCd","cd"],["#segOri","ori"]])
+    for(const b of $(sel).children)b.setAttribute("aria-pressed",String(b.dataset.v===String(settings[key])));
+  $("#mirror").checked=settings.mirror;updOri();
+}
+function markStale(){if(!$("#floatBox").hidden)$("#staleBox").hidden=false}
+function bindSeg(sel,key,num){
+  for(const b of $(sel).children)b.onclick=()=>{settings[key]=num?Number(b.dataset.v):b.dataset.v;saveSettings();syncControls();rebuild();markStale()};
+}
+bindSeg("#segLines","lines",true);bindSeg("#segCd","cd",true);bindSeg("#segOri","ori",false);
+$("#spd").oninput=e=>{settings.wpm=Number(e.target.value);saveSettings();rebuild();markStale()};
+$("#mirror").onchange=e=>{settings.mirror=e.target.checked;saveSettings();rebuild();markStale()};
+
+/* live preview (in-app) */
+const pv=$("#pv"),pctx=pv.getContext("2d");
+let pvPlaying=false,pvT=0,pvLast=0,raf=0;
+function drawPreviewStill(){drawFrame(pctx,L,T,Math.max(pvT,T.start),{mirror:settings.mirror,live:true})}
+function tick(ts){
+  if(!pvPlaying)return;
+  const dt=pvLast?(ts-pvLast)/1000:0;pvLast=ts;pvT+=dt;
+  if(pvT>=T.total){pvT=0;stopPreview();drawPreviewStill();return}
+  drawFrame(pctx,L,T,Math.max(pvT,T.intro),{mirror:settings.mirror,live:true});
+  raf=requestAnimationFrame(tick);
+}
+function stopPreview(){pvPlaying=false;cancelAnimationFrame(raf);$("#pvTapLbl").textContent="▶ Preview";$("#pvTapLbl").hidden=false}
+$("#pvTap").onclick=()=>{
+  if(pvPlaying){stopPreview();$("#pvTapLbl").textContent="▶ Resume";return}
+  if(pvT<T.intro)pvT=T.intro;
+  pvPlaying=true;pvLast=0;$("#pvTapLbl").hidden=true;raf=requestAnimationFrame(tick);
+};
+
+/* ---------- render floating-window video ---------- */
+const CODECS=[["avc1.640028","avc"],["avc1.4d0028","avc"],["avc1.42001f","avc"],["hvc1.1.6.L93.B0","hevc"],["vp09.00.31.08","vp9"]];
+let videoURL=null,busy=false;
+async function pickCodec(W,H){
+  for(const[c,m]of CODECS){
+    const cfg={codec:c,width:W,height:H,bitrate:1500000,framerate:FPS};
+    if(c.startsWith("avc"))cfg.avc={format:"avc"};
+    try{const r=await VideoEncoder.isConfigSupported(cfg);if(r.supported)return{cfg,m}}catch(e){}
+  }
+  return null;
+}
+function setProg(p,msg){$("#prog").style.width=Math.round(p*100)+"%";$("#progLbl").textContent=msg}
+async function makeVideo(){
+  if(busy)return;busy=true;stopPreview();
+  $("#errBox").hidden=true;$("#makeBtn").disabled=true;$("#progBox").hidden=false;setProg(0,"Preparing…");
+  try{
+    if(document.fonts&&document.fonts.load){try{await Promise.all([document.fonts.load("600 40px Hind"),document.fonts.load("700 40px Hind")])}catch(e){}}
+    rebuild();
+    const ori=detectOri(),land=ori==="landscape";
+    const W=land?LH:LW,H=land?LW:LH;
+    const a=angle(),rot=land?(a===-90?90:-90):0;   // phone top-left (90) => rotate text -90
+    const cv=document.createElement("canvas");cv.width=W;cv.height=H;const ctx=cv.getContext("2d");
+    const lg=document.createElement("canvas");lg.width=LW;lg.height=LH;const lctx=lg.getContext("2d");
+    const paint=t=>{
+      drawFrame(lctx,L,T,t,{mirror:settings.mirror});
+      ctx.save();ctx.setTransform(1,0,0,1,0,0);
+      if(rot===-90){ctx.translate(0,H);ctx.rotate(-Math.PI/2)}
+      else if(rot===90){ctx.translate(W,0);ctx.rotate(Math.PI/2)}
+      ctx.drawImage(lg,0,0);ctx.restore();
+    };
+    if(typeof VideoEncoder==="undefined"||typeof Mp4Muxer==="undefined")throw new Error("NOENC");
+    const pick=await pickCodec(W,H);if(!pick)throw new Error("NOENC");
+    const muxer=new Mp4Muxer.Muxer({target:new Mp4Muxer.ArrayBufferTarget(),video:{codec:pick.m,width:W,height:H,frameRate:FPS},fastStart:"in-memory",firstTimestampBehavior:"offset"});
+    let encErr=null;
+    const enc=new VideoEncoder({output:(c,m)=>muxer.addVideoChunk(c,m),error:e=>encErr=e});
+    enc.configure(pick.cfg);
+    const n=Math.ceil(T.total*FPS),us=1e6/FPS;
+    for(let i=0;i<n;i++){
+      if(encErr)throw encErr;
+      paint(i/FPS);
+      const f=new VideoFrame(cv,{timestamp:Math.round(i*us),duration:Math.round(us)});
+      enc.encode(f,{keyFrame:i%(FPS*2)===0});f.close();
+      while(enc.encodeQueueSize>6)await new Promise(r=>setTimeout(r,2));
+      if(i%20===0){setProg(i/n,"Creating window… "+Math.round(i/n*100)+"%");await new Promise(r=>setTimeout(r,0))}
+    }
+    await enc.flush();if(encErr)throw encErr;enc.close();muxer.finalize();
+    const blob=new Blob([muxer.target.buffer],{type:"video/mp4"});
+    if(videoURL)URL.revokeObjectURL(videoURL);videoURL=URL.createObjectURL(blob);
+    const v=$("#vid");v.src=videoURL;v.load();
+    setProg(1,"Done ("+(land?"Horizontal":"Vertical")+", "+Math.round(T.total)+" sec)");
+    $("#floatBox").hidden=false;$("#staleBox").hidden=true;
+    setTimeout(()=>$("#floatBox").scrollIntoView({behavior:"smooth",block:"start"}),100);
+  }catch(e){
+    console.error(e);$("#progBox").hidden=true;
+    const eb=$("#errBox");eb.hidden=false;
+    eb.textContent=e&&e.message==="NOENC"
+      ?"यह browser floating window नहीं बना सकता। iPhone पर Safari (iOS 17 या नया) में खोलें।"
+      :"Window नहीं बन पाई: "+(e&&e.message||e)+". दोबारा try करें।";
+  }finally{busy=false;$("#makeBtn").disabled=false}
+}
+$("#makeBtn").onclick=makeVideo;
+$("#floatBtn").onclick=async()=>{
+  const v=$("#vid");
+  try{
+    if(document.pictureInPictureElement===v){await document.exitPictureInPicture();return}
+    if(v.requestPictureInPicture&&document.pictureInPictureEnabled){await v.requestPictureInPicture();return}
+    if(v.webkitSupportsPresentationMode&&v.webkitSupportsPresentationMode("picture-in-picture")){v.webkitSetPresentationMode("picture-in-picture");return}
+    throw new Error("no pip");
+  }catch(e){
+    const eb=$("#errBox");eb.hidden=false;
+    eb.textContent="Floating window नहीं खुली। Video पर tap करके उसके ⧉ (Picture in Picture) button को दबाएँ।";
+  }
+};
+const vid=$("#vid");
+vid.addEventListener("enterpictureinpicture",()=>{$("#floatBtn").textContent="Close floating window"});
+vid.addEventListener("leavepictureinpicture",()=>{$("#floatBtn").textContent="⧉ Float over camera"});
+vid.addEventListener("webkitpresentationmodechanged",()=>{$("#floatBtn").textContent=vid.webkitPresentationMode==="picture-in-picture"?"Close floating window":"⧉ Float over camera"});
+
+/* ---------- boot ---------- */
+renderList();
+if(document.fonts&&document.fonts.ready)document.fonts.ready.then(()=>{if(cur&&!$("#vPrompt").hidden)rebuild()});
+</script>
+</body>
+</html>
