@@ -63,6 +63,8 @@ final class PrompterEngine: NSObject, ObservableObject {
 
     func load(script: Script, settings: PrompterSettings, keepTime: Bool = false) {
         let sameScript = script.id == scriptID
+        let oldTiming = timing
+        let oldT = currentTime
         scriptID = script.id
         self.settings = settings
         layout = PrompterLayout(text: script.text, linesVisible: settings.lines)
@@ -71,8 +73,12 @@ final class PrompterEngine: NSObject, ObservableObject {
         if !(sameScript && keepTime) {
             pauseInternal()
             setTime(0)
+        } else if let old = oldTiming, let new = timing, oldT > old.start {
+            // keep the same place in the script when speed or lines change
+            let progress = min(1, (oldT - old.start) / max(0.001, old.speak))
+            setTime(min(new.start + progress * new.speak, totalSeconds))
         } else {
-            setTime(min(currentTime, totalSeconds))
+            setTime(min(oldT, totalSeconds))
         }
         dirty = true
         pip?.invalidatePlaybackState()
@@ -80,13 +86,23 @@ final class PrompterEngine: NSObject, ObservableObject {
 
     // MARK: playback
 
-    var currentTime: Double { CMTimebaseGetTime(timebase).seconds.isFinite ? CMTimebaseGetTime(timebase).seconds : 0 }
+    /// Our own clock (does not depend on the display layer's timebase).
+    private var baseTime: Double = 0
+    private var playStartedAt: CFTimeInterval?
+
+    var currentTime: Double {
+        if let start = playStartedAt { return baseTime + (CACurrentMediaTime() - start) }
+        return baseTime
+    }
 
     func togglePlay() { isPlaying ? pause() : play() }
 
     func play() {
         guard timing != nil else { return }
         if currentTime >= totalSeconds - 0.05 { setTime(0) }
+        baseTime = currentTime
+        playStartedAt = CACurrentMediaTime()
+        CMTimebaseSetTime(timebase, time: CMTime(seconds: baseTime, preferredTimescale: 600))
         CMTimebaseSetRate(timebase, rate: 1)
         isPlaying = true
         dirty = true
@@ -99,7 +115,10 @@ final class PrompterEngine: NSObject, ObservableObject {
     }
 
     private func pauseInternal() {
+        baseTime = currentTime
+        playStartedAt = nil
         CMTimebaseSetRate(timebase, rate: 0)
+        CMTimebaseSetTime(timebase, time: CMTime(seconds: baseTime, preferredTimescale: 600))
         isPlaying = false
         dirty = true
     }
@@ -117,6 +136,8 @@ final class PrompterEngine: NSObject, ObservableObject {
     }
 
     private func setTime(_ t: Double) {
+        baseTime = t
+        if playStartedAt != nil { playStartedAt = CACurrentMediaTime() }
         CMTimebaseSetTime(timebase, time: CMTime(seconds: t, preferredTimescale: 600))
     }
 

@@ -20,11 +20,24 @@ struct PromptBox: View {
     let mirror: Bool
 
     var body: some View {
-        TimelineView(.animation) { _ in
-            Canvas { ctx, size in
+        TimelineView(.animation) { timeline in
+            PromptFrame(engine: engine, mirror: mirror, date: timeline.date)
+        }
+    }
+}
+
+/// One frame. `date` changes every screen refresh, which makes SwiftUI redraw it.
+private struct PromptFrame: View {
+    let engine: PrompterEngine
+    let mirror: Bool
+    let date: Date
+
+    var body: some View {
+        let t = engine.currentTime
+        let playing = engine.isPlaying
+        return Canvas { ctx, size in
+                _ = date
                 guard let layout = engine.layout, let timing = engine.timing else { return }
-                let t = engine.currentTime
-                let playing = engine.isPlaying
                 ctx.withCGContext { cg in
                     UIGraphicsPushContext(cg)
                     cg.scaleBy(x: size.width / PrompterLayout.LW, y: size.height / PrompterLayout.LH)
@@ -33,7 +46,6 @@ struct PromptBox: View {
                     UIGraphicsPopContext()
                 }
             }
-        }
     }
 }
 
@@ -135,6 +147,9 @@ struct RecordView: View {
             engine.pause()
             engine.renderingPaused = false
         }
+        .onChange(of: store.settings) { _, newValue in
+            engine.load(script: script, settings: newValue, keepTime: true)
+        }
         .onReceive(ticker) { _ in
             guard waitingForCountdown, let timing = engine.timing else { return }
             if engine.currentTime >= timing.countdown {
@@ -153,12 +168,34 @@ struct RecordView: View {
     }
 
     private var boxControls: some View {
-        HStack(spacing: 10) {
-            smallButton("gobackward.5") { engine.seek(by: -5) }
-            smallButton(engine.isPlaying ? "pause.fill" : "play.fill") { engine.togglePlay() }
-            smallButton("goforward.5") { engine.seek(by: 5) }
-            smallButton("arrow.counterclockwise") { engine.restart() }
+        VStack(spacing: 6) {
+            HStack(spacing: 10) {
+                smallButton("gobackward.5") { engine.seek(by: -5) }
+                smallButton(engine.isPlaying ? "pause.fill" : "play.fill") { engine.togglePlay() }
+                smallButton("goforward.5") { engine.seek(by: 5) }
+                smallButton("arrow.counterclockwise") { engine.restart() }
+            }
+            HStack(spacing: 8) {
+                smallButton("tortoise.fill") { changeSpeed(-10) }
+                Text("Speed \(Int(store.settings.wpm))")
+                    .font(.system(size: 14, weight: .bold).monospacedDigit())
+                    .foregroundStyle(promptYellow)
+                    .frame(minWidth: 86)
+                    .padding(.vertical, 6)
+                    .background(.black.opacity(0.6), in: Capsule())
+                smallButton("hare.fill") { changeSpeed(10) }
+                smallButton("textformat.size") { cycleLines() }
+            }
         }
+    }
+
+    private func changeSpeed(_ delta: Double) {
+        store.settings.wpm = min(260, max(60, store.settings.wpm + delta))
+    }
+
+    /// 2 → 3 → 4 lines in the window (bigger / smaller text)
+    private func cycleLines() {
+        store.settings.lines = store.settings.lines >= 4 ? 2 : store.settings.lines + 1
     }
 
     private func smallButton(_ icon: String, action: @escaping () -> Void) -> some View {
