@@ -61,6 +61,8 @@ struct RecordView: View {
     @State private var scale: CGFloat = 1
     @State private var scaleBase: CGFloat = 1
     @State private var waitingForCountdown = false
+    @State private var scrubStart: Double?
+    @State private var scrubWasPlaying = false
     @State private var showNotice = false
 
     private let ticker = Timer.publish(every: 0.05, on: .main, in: .common).autoconnect()
@@ -77,7 +79,9 @@ struct RecordView: View {
                 Color.black.ignoresSafeArea()
                 CameraPreview(camera: camera).ignoresSafeArea()
 
-                // floating text window: drag to move, pinch to resize, tap to play/pause
+                // floating text window:
+                //  finger up/down on the text = scroll the text, tap = play/pause,
+                //  ✥ handle = move the window, pinch = resize
                 VStack(spacing: 6) {
                     PromptBox(engine: engine, mirror: store.settings.mirror)
                         .frame(width: w, height: w * 9 / 16)
@@ -85,18 +89,12 @@ struct RecordView: View {
                         .overlay(RoundedRectangle(cornerRadius: 16).stroke(promptYellow.opacity(0.7), lineWidth: 1.5))
                         .contentShape(Rectangle())
                         .onTapGesture { engine.togglePlay() }
+                        .gesture(scrollTextGesture(boxHeight: w * 9 / 16))
+                        .overlay(alignment: .bottomTrailing) { moveHandle }
                     boxControls
                 }
                 .offset(offset)
                 .padding(.top, 4)
-                .gesture(
-                    DragGesture(minimumDistance: 8)
-                        .onChanged { v in
-                            offset = CGSize(width: dragBase.width + v.translation.width,
-                                            height: dragBase.height + v.translation.height)
-                        }
-                        .onEnded { _ in dragBase = offset }
-                )
                 .simultaneousGesture(
                     MagnifyGesture()
                         .onChanged { v in scale = min(max(scaleBase * v.magnification, 0.5), 2.2) }
@@ -165,6 +163,44 @@ struct RecordView: View {
                 camera.notice = nil
             }
         }
+    }
+
+    /// Drag the text with a finger. Scrolling pauses while the finger is down
+    /// and continues by itself when the finger is lifted (if it was running).
+    private func scrollTextGesture(boxHeight: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 6)
+            .onChanged { v in
+                guard let timing = engine.timing, boxHeight > 0 else { return }
+                if scrubStart == nil {
+                    scrubWasPlaying = engine.isPlaying
+                    engine.pause()
+                    scrubStart = max(engine.currentTime, timing.start)
+                }
+                let dy = Double(v.translation.height) * Double(PrompterLayout.LH) / Double(boxHeight)
+                engine.scrub(to: (scrubStart ?? timing.start) - dy / max(1, timing.pps))
+            }
+            .onEnded { _ in
+                scrubStart = nil
+                if scrubWasPlaying { engine.play() }
+            }
+    }
+
+    /// Drag this handle to move the whole window.
+    private var moveHandle: some View {
+        Image(systemName: "arrow.up.and.down.and.arrow.left.and.right")
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(.black)
+            .frame(width: 40, height: 40)
+            .background(promptYellow, in: Circle())
+            .padding(6)
+            .gesture(
+                DragGesture(minimumDistance: 2)
+                    .onChanged { v in
+                        offset = CGSize(width: dragBase.width + v.translation.width,
+                                        height: dragBase.height + v.translation.height)
+                    }
+                    .onEnded { _ in dragBase = offset }
+            )
     }
 
     private var boxControls: some View {

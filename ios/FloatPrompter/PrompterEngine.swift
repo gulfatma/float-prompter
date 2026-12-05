@@ -129,6 +129,13 @@ final class PrompterEngine: NSObject, ObservableObject {
         pip?.invalidatePlaybackState()
     }
 
+    /// Jump to an exact time (used when the text is dragged with a finger).
+    func scrub(to t: Double) {
+        setTime(min(max(0, t), totalSeconds))
+        dirty = true
+        pip?.invalidatePlaybackState()
+    }
+
     func seek(by seconds: Double) {
         setTime(min(max(0, currentTime + seconds), totalSeconds))
         dirty = true
