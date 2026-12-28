@@ -77,7 +77,7 @@ struct PrompterSettings: Codable, Equatable {
 }
 
 final class ScriptStore: ObservableObject {
-    static let maxScripts = 10
+    static let maxScripts = 20
     private let scriptsKey = "fp.scripts"
     private let settingsKey = "fp.settings"
 

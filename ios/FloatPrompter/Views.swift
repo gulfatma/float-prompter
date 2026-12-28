@@ -45,7 +45,7 @@ struct ContentView: View {
                         ids.forEach { store.delete($0) }
                     }
                 } footer: {
-                    Text("10 scripts तक save होती हैं। 11वीं save करते ही सबसे पुरानी अपने-आप delete हो जाती है। Delete करने के लिए script को बाएँ swipe करें।")
+                    Text("Up to 20 scripts are saved. When you save the 21st, the oldest one is deleted automatically. Swipe a script left to delete it.")
                 }
             }
             .navigationTitle("My Scripts")
