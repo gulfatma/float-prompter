@@ -168,6 +168,47 @@ final class ScriptStore: ObservableObject {
         return script(s.id) ?? s
     }
 
+    // MARK: Backup
+
+    private struct Backup: Codable {
+        var app = "Prompter"
+        var version = 1
+        var created = Date()
+        var scripts: [Script]
+    }
+
+    /// All scripts as a backup file.
+    func backupFile() throws -> URL {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        enc.dateEncodingStrategy = .iso8601
+        let data = try enc.encode(Backup(scripts: scripts))
+        let day = Date().formatted(.iso8601.year().month().day())
+        let url = FileManager.default.temporaryDirectory
+            .appendingPathComponent("Prompter backup \(day).json")
+        try data.write(to: url, options: .atomic)
+        return url
+    }
+
+    /// Restores scripts from a backup file. Scripts already in the app are kept.
+    /// Returns how many scripts were added, or nil if the data is not a Prompter backup.
+    func restore(from data: Data) -> Int? {
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        guard let backup = try? dec.decode(Backup.self, from: data), backup.app == "Prompter" else { return nil }
+        let have = Set(scripts.map(\.id))
+        let haveText = Set(scripts.map(\.text))
+        let new = backup.scripts.filter { !have.contains($0.id) && !haveText.contains($0.text) }
+        scripts.append(contentsOf: new)
+        scripts.sort { $0.updated > $1.updated }
+        while scripts.count > Self.maxScripts,
+              let i = scripts.lastIndex(where: { !$0.favorite }) {
+            scripts.remove(at: i)
+        }
+        saveScripts()
+        return new.count
+    }
+
     func toggleFavorite(_ id: UUID) {
         guard let i = scripts.firstIndex(where: { $0.id == id }) else { return }
         scripts[i].favorite.toggle()

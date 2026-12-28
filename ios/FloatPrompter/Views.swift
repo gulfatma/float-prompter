@@ -18,6 +18,8 @@ struct ContentView: View {
     @State private var search = ""
     @State private var importing = false
     @State private var importError: String?
+    @State private var importNote: String?
+    @State private var exportURL: ExportFile?
 
     private var shown: [Script] {
         let q = search.trimmingCharacters(in: .whitespaces).lowercased()
@@ -58,7 +60,32 @@ struct ContentView: View {
                 } footer: {
                     if let importError {
                         Text(importError).foregroundStyle(.red)
+                    } else if let importNote {
+                        Text(importNote).foregroundStyle(promptYellow)
                     }
+                }
+                Section {
+                    Button {
+                        importError = nil
+                        importNote = nil
+                        do {
+                            exportURL = ExportFile(url: try store.backupFile())
+                        } catch {
+                            importError = "The backup could not be made: \(error.localizedDescription)"
+                        }
+                    } label: {
+                        Label("Back up all scripts", systemImage: "externaldrive.badge.checkmark")
+                    }
+                    .disabled(store.scripts.isEmpty)
+                    Button {
+                        importing = true
+                    } label: {
+                        Label("Restore from backup", systemImage: "arrow.counterclockwise.circle")
+                    }
+                } header: {
+                    Text("Backup")
+                } footer: {
+                    Text("Back up saves all your scripts in one file. Choose \"Save to Files\" to keep it on your iPhone. Restore adds the scripts from that file; scripts already here are kept.")
                 }
                 Section {
                     ForEach(shown) { s in
@@ -100,26 +127,17 @@ struct ContentView: View {
             }
             .searchable(text: $search, prompt: "Search scripts")
             .navigationTitle("My Scripts")
-            .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .text]) { result in
-                importError = nil
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .text]) { result in
                 guard case let .success(url) = result else { return }
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                if let text = try? String(contentsOf: url, encoding: .utf8),
-                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    path = [store.add(text: text).id]
-                } else {
-                    importError = "This file could not be read as text."
-                }
+                openFile(url)
             }
             .onOpenURL { url in
-                // a text file shared to Prompter from another app
-                let access = url.startAccessingSecurityScopedResource()
-                defer { if access { url.stopAccessingSecurityScopedResource() } }
-                if let text = try? String(contentsOf: url, encoding: .utf8),
-                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                    path = [store.add(text: text).id]
-                }
+                // a text or backup file shared to Prompter from another app
+                openFile(url)
+            }
+            .sheet(item: $exportURL) { file in
+                ShareSheet(items: [file.url])
+                    .presentationDetents([.medium, .large])
             }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -138,6 +156,47 @@ struct ContentView: View {
             }
         }
     }
+}
+
+extension ContentView {
+    /// A Prompter backup is restored; any other text file becomes a new script.
+    fileprivate func openFile(_ url: URL) {
+        importError = nil
+        importNote = nil
+        let access = url.startAccessingSecurityScopedResource()
+        defer { if access { url.stopAccessingSecurityScopedResource() } }
+        guard let data = try? Data(contentsOf: url) else {
+            importError = "This file could not be opened."
+            return
+        }
+        if let added = store.restore(from: data) {
+            path = []
+            importNote = added == 0
+                ? "Backup restored. All its scripts were already here."
+                : "✓ Backup restored: \(added) script\(added == 1 ? "" : "s") added."
+            return
+        }
+        if let text = String(data: data, encoding: .utf8),
+           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            path = [store.add(text: text).id]
+        } else {
+            importError = "This file is not a Prompter backup or a text file."
+        }
+    }
+}
+
+struct ExportFile: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+/// The iPhone share sheet (Save to Files, AirDrop, WhatsApp, Mail…).
+struct ShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        UIActivityViewController(activityItems: items, applicationActivities: nil)
+    }
+    func updateUIViewController(_ vc: UIActivityViewController, context: Context) {}
 }
 
 // MARK: - Editor
