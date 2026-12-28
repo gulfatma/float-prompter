@@ -273,7 +273,7 @@ struct RecordView: View {
     }
 
     private func changeTextSize(_ delta: Double) {
-        store.settings.textSize = min(1.6, max(0.6, (store.settings.textSize + delta) * 10).rounded() / 10)
+        store.settings.textSize = min(1.6, max(0.6, ((store.settings.textSize + delta) * 10).rounded() / 10))
     }
 
     private func smallButton(_ icon: String, action: @escaping () -> Void) -> some View {

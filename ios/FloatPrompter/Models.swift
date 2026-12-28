@@ -137,7 +137,7 @@ final class ScriptStore: ObservableObject {
 
     func script(_ id: UUID) -> Script? { scripts.first { $0.id == id } }
 
-    /// Saves the script. Returns true when the oldest script had to be removed (more than 10).
+    /// Saves the script. Returns true when the oldest script had to be removed (more than 20).
     @discardableResult
     func upsert(_ script: Script) -> Bool {
         var s = script
