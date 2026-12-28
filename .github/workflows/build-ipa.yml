@@ -1,0 +1,56 @@
+name: Build iPhone app
+
+on:
+  push:
+    branches: [main]
+    paths: ["ios/**", ".github/workflows/build-ipa.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Use newest Xcode
+        run: |
+          XC=$(ls -d /Applications/Xcode*.app | sort -V | tail -1)
+          sudo xcode-select -s "$XC"
+          xcodebuild -version
+
+      - name: Build (unsigned; SideStore signs it on the iPhone)
+        run: |
+          xcodebuild -project ios/FloatPrompter.xcodeproj -target FloatPrompter \
+            -configuration Release -sdk iphoneos \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            SYMROOT="$PWD/build" build | tee build.log | grep -E "error:|warning: .*swift|BUILD" || true
+          test -d build/Release-iphoneos/FloatPrompter.app
+
+      - name: Package .ipa
+        run: |
+          mkdir -p Payload
+          cp -R build/Release-iphoneos/FloatPrompter.app Payload/
+          zip -qry Prompter.ipa Payload
+          ls -la Prompter.ipa
+
+      - name: Publish to the "app" release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          NOTES="Built from ${GITHUB_SHA::7} on $(date -u +'%Y-%m-%d %H:%M UTC'). Install with SideStore."
+          if gh release view app >/dev/null 2>&1; then
+            gh release edit app --notes "$NOTES"
+          else
+            gh release create app --title "Prompter app" --notes "$NOTES" --latest
+          fi
+          gh release upload app Prompter.ipa --clobber
+
+      - name: Upload build log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: build.log
