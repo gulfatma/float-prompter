@@ -18,6 +18,8 @@ final class CameraController: NSObject, ObservableObject {
     @Published private(set) var formatLabel = ""
     @Published var problem: String?
     @Published var notice: String?
+    /// The take that was just recorded, waiting for Keep / Retake / Delete.
+    @Published var pendingRecording: URL?
 
     // MARK: start / stop
 
@@ -25,7 +27,7 @@ final class CameraController: NSObject, ObservableObject {
         requestAccess { [weak self] ok in
             guard let self else { return }
             guard ok else {
-                self.problem = "Camera और Microphone की permission चाहिए। iPhone Settings → Prompter में जाकर दोनों चालू करें।"
+                self.problem = "Prompter needs the camera and microphone. Turn both on in iPhone Settings → Prompter."
                 return
             }
             self.queue.async {
@@ -75,7 +77,7 @@ final class CameraController: NSObject, ObservableObject {
                 ?? AVCaptureDevice.DiscoverySession(deviceTypes: [.builtInTrueDepthCamera, .builtInUltraWideCamera],
                                                     mediaType: .video, position: .front).devices.first
             guard let device, let videoIn = try? AVCaptureDeviceInput(device: device), session.canAddInput(videoIn) else {
-                report("Front camera नहीं मिला।")
+                report("The front camera could not be opened.")
                 return
             }
             session.addInput(videoIn)
@@ -111,7 +113,7 @@ final class CameraController: NSObject, ObservableObject {
                 let res = best.width >= 3840 ? "4K" : "\(best.height)p"
                 label = "\(res) · \(Int(best.fps)) fps" + (hdrOn ? " · HDR" : "")
             } catch {
-                report("Camera setting नहीं बदल पाई: \(error.localizedDescription)")
+                report("Could not change the camera setting: \(error.localizedDescription)")
             }
         }
 
@@ -202,10 +204,12 @@ final class CameraController: NSObject, ObservableObject {
         DispatchQueue.main.async { self.problem = text }
     }
 
-    private func saveToPhotos(_ url: URL) {
+    /// Keep: save the take to Photos.
+    func keep(_ url: URL) {
+        pendingRecording = nil
         PHPhotoLibrary.requestAuthorization(for: .addOnly) { status in
             guard status == .authorized || status == .limited else {
-                self.report("Photos में save करने की permission नहीं मिली। Settings → Prompter → Photos में \"Add Photos Only\" चुनें।")
+                self.report("Prompter is not allowed to save to Photos. In iPhone Settings → Prompter → Photos, choose \"Add Photos Only\".")
                 return
             }
             PHPhotoLibrary.shared().performChanges({
@@ -216,13 +220,21 @@ final class CameraController: NSObject, ObservableObject {
             }) { success, error in
                 DispatchQueue.main.async {
                     if success {
-                        self.notice = "✓ Video Photos में save हो गई"
+                        self.notice = "✓ Saved to Photos"
                     } else {
-                        self.problem = "Video save नहीं हुई: \(error?.localizedDescription ?? "unknown error")"
+                        self.problem = "The video was not saved: \(error?.localizedDescription ?? "unknown error")"
                     }
                 }
             }
         }
+    }
+}
+
+extension CameraController {
+    /// Retake or Delete: throw the take away.
+    func discard(_ url: URL) {
+        pendingRecording = nil
+        try? FileManager.default.removeItem(at: url)
     }
 }
 
@@ -245,10 +257,10 @@ extension CameraController: AVCaptureFileOutputRecordingDelegate {
             ok = finished
         }
         guard ok else {
-            report("Recording save नहीं हुई: \(error?.localizedDescription ?? "")")
+            report("The recording stopped with a problem: \(error?.localizedDescription ?? "")")
             return
         }
-        saveToPhotos(outputFileURL)
+        DispatchQueue.main.async { self.pendingRecording = outputFileURL }
     }
 }
 

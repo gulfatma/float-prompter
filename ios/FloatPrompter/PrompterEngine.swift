@@ -67,7 +67,7 @@ final class PrompterEngine: NSObject, ObservableObject {
         let oldT = currentTime
         scriptID = script.id
         self.settings = settings
-        layout = PrompterLayout(text: script.text, linesVisible: settings.lines)
+        layout = PrompterLayout(text: script.text, linesVisible: settings.linesVisible)
         if let layout { timing = Timing(layout: layout, settings: settings) }
         totalSeconds = timing?.total ?? 0
         if !(sameScript && keepTime) {

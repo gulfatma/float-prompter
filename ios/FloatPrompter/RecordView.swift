@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import AVKit
 
 struct CameraPreview: UIViewRepresentable {
     let camera: CameraController
@@ -18,10 +19,11 @@ struct CameraPreview: UIViewRepresentable {
 struct PromptBox: View {
     @ObservedObject var engine: PrompterEngine
     let mirror: Bool
+    var opacity: Double = 0.82
 
     var body: some View {
         TimelineView(.animation) { timeline in
-            PromptFrame(engine: engine, mirror: mirror, date: timeline.date)
+            PromptFrame(engine: engine, mirror: mirror, opacity: opacity, date: timeline.date)
         }
     }
 }
@@ -30,6 +32,7 @@ struct PromptBox: View {
 private struct PromptFrame: View {
     let engine: PrompterEngine
     let mirror: Bool
+    let opacity: Double
     let date: Date
 
     var body: some View {
@@ -42,7 +45,7 @@ private struct PromptFrame: View {
                     UIGraphicsPushContext(cg)
                     cg.scaleBy(x: size.width / PrompterLayout.LW, y: size.height / PrompterLayout.LH)
                     layout.draw(in: cg, t: t, timing: timing, playing: playing, mirror: mirror,
-                                background: UIColor(white: 0, alpha: 0.82))
+                                background: UIColor(white: 0, alpha: CGFloat(opacity)))
                     UIGraphicsPopContext()
                 }
             }
@@ -56,10 +59,15 @@ struct RecordView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var camera = CameraController()
 
+    // window position and size are remembered between recordings
+    @AppStorage("box.x") private var savedX: Double = 0
+    @AppStorage("box.y") private var savedY: Double = 0
+    @AppStorage("box.scale") private var savedScale: Double = 1
     @State private var offset: CGSize = .zero
     @State private var dragBase: CGSize = .zero
     @State private var scale: CGFloat = 1
     @State private var scaleBase: CGFloat = 1
+    @State private var showSettings = false
     @State private var waitingForCountdown = false
     @State private var scrubStart: Double?
     @State private var scrubWasPlaying = false
@@ -74,6 +82,11 @@ struct RecordView: View {
             let landscape = geo.size.width > geo.size.height
             let baseWidth = min(landscape ? geo.size.width * 0.5 : geo.size.width - 24, 560)
             let w = min(max(baseWidth * scale, 180), geo.size.width - 8)
+            // keep the window on screen (also after turning the phone)
+            let maxX = max(0, (geo.size.width - w) / 2)
+            let maxY = max(0, geo.size.height - w * 9 / 16 - 200)
+            let shown = CGSize(width: min(max(offset.width, -maxX), maxX),
+                               height: min(max(offset.height, 0), maxY))
 
             ZStack(alignment: .top) {
                 Color.black.ignoresSafeArea()
@@ -83,7 +96,7 @@ struct RecordView: View {
                 //  finger up/down on the text = scroll the text, tap = play/pause,
                 //  ✥ handle = move the window, pinch = resize
                 VStack(spacing: 6) {
-                    PromptBox(engine: engine, mirror: store.settings.mirror)
+                    PromptBox(engine: engine, mirror: store.settings.mirror, opacity: store.settings.boxOpacity)
                         .frame(width: w, height: w * 9 / 16)
                         .clipShape(RoundedRectangle(cornerRadius: 16))
                         .overlay(RoundedRectangle(cornerRadius: 16).stroke(promptYellow.opacity(0.7), lineWidth: 1.5))
@@ -93,12 +106,15 @@ struct RecordView: View {
                         .overlay(alignment: .bottomTrailing) { moveHandle }
                     boxControls
                 }
-                .offset(offset)
+                .offset(shown)
                 .padding(.top, 4)
                 .simultaneousGesture(
                     MagnifyGesture()
                         .onChanged { v in scale = min(max(scaleBase * v.magnification, 0.5), 2.2) }
-                        .onEnded { _ in scaleBase = scale }
+                        .onEnded { _ in
+                            scaleBase = scale
+                            savedScale = Double(scale)
+                        }
                 )
 
                 if waitingForCountdown, let timing = engine.timing {
@@ -134,6 +150,10 @@ struct RecordView: View {
         .statusBarHidden()
         .persistentSystemOverlays(.hidden)
         .onAppear {
+            offset = CGSize(width: savedX, height: savedY)
+            dragBase = offset
+            scale = CGFloat(savedScale)
+            scaleBase = scale
             UIApplication.shared.isIdleTimerDisabled = true
             engine.renderingPaused = true
             engine.load(script: script, settings: store.settings, keepTime: true)
@@ -154,6 +174,24 @@ struct RecordView: View {
                 waitingForCountdown = false
                 camera.startRecording(mirror: store.settings.mirrorVideo)
             }
+        }
+        .sheet(isPresented: $showSettings) {
+            QuickSettings()
+                .environmentObject(store)
+                .presentationDetents([.medium])
+                .presentationBackground(.ultraThinMaterial)
+        }
+        .fullScreenCover(item: Binding(
+            get: { camera.pendingRecording.map(RecordedTake.init) },
+            set: { _ in })
+        ) { take in
+            ReviewView(url: take.url,
+                       onKeep: { camera.keep(take.url) },
+                       onRetake: {
+                           camera.discard(take.url)
+                           engine.restart()
+                       },
+                       onDelete: { camera.discard(take.url) })
         }
         .onChange(of: camera.notice) { _, newValue in
             guard newValue != nil else { return }
@@ -199,7 +237,11 @@ struct RecordView: View {
                         offset = CGSize(width: dragBase.width + v.translation.width,
                                         height: dragBase.height + v.translation.height)
                     }
-                    .onEnded { _ in dragBase = offset }
+                    .onEnded { _ in
+                        dragBase = offset
+                        savedX = Double(offset.width)
+                        savedY = Double(offset.height)
+                    }
             )
     }
 
@@ -220,7 +262,8 @@ struct RecordView: View {
                     .padding(.vertical, 6)
                     .background(.black.opacity(0.6), in: Capsule())
                 smallButton("hare.fill") { changeSpeed(10) }
-                smallButton("textformat.size") { cycleLines() }
+                smallButton("textformat.size.smaller") { changeTextSize(-0.1) }
+                smallButton("textformat.size.larger") { changeTextSize(0.1) }
             }
         }
     }
@@ -229,9 +272,8 @@ struct RecordView: View {
         store.settings.wpm = min(260, max(60, store.settings.wpm + delta))
     }
 
-    /// 2 → 3 → 4 lines in the window (bigger / smaller text)
-    private func cycleLines() {
-        store.settings.lines = store.settings.lines >= 4 ? 2 : store.settings.lines + 1
+    private func changeTextSize(_ delta: Double) {
+        store.settings.textSize = min(1.6, max(0.6, (store.settings.textSize + delta) * 10).rounded() / 10)
     }
 
     private func smallButton(_ icon: String, action: @escaping () -> Void) -> some View {
@@ -257,6 +299,16 @@ struct RecordView: View {
             }
             .disabled(busy)
             .opacity(busy ? 0.3 : 1)
+
+            Button {
+                showSettings = true
+            } label: {
+                Image(systemName: "slider.horizontal.3")
+                    .font(.system(size: 18, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(width: 48, height: 48)
+                    .background(.black.opacity(0.55), in: Circle())
+            }
 
             Spacer()
 
@@ -313,5 +365,133 @@ struct RecordView: View {
     private static func clock(_ s: TimeInterval) -> String {
         let total = max(0, Int(s))
         return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+}
+
+
+// MARK: - After recording: Keep / Retake / Delete
+
+enum DiscardKind: Identifiable {
+    case retake, delete
+    var id: Int { self == .retake ? 0 : 1 }
+}
+
+struct RecordedTake: Identifiable {
+    let url: URL
+    var id: String { url.absoluteString }
+}
+
+struct ReviewView: View {
+    let url: URL
+    let onKeep: () -> Void
+    let onRetake: () -> Void
+    let onDelete: () -> Void
+    @State private var player: AVPlayer?
+    @State private var confirm: DiscardKind?
+
+    var body: some View {
+        VStack(spacing: 16) {
+            Text("Your take")
+                .font(.title2.bold())
+                .padding(.top, 8)
+            VideoPlayer(player: player)
+                .clipShape(RoundedRectangle(cornerRadius: 14))
+            Button {
+                player?.pause()
+                onKeep()
+            } label: {
+                Label("Keep – save to Photos", systemImage: "checkmark.circle.fill")
+                    .font(.headline)
+                    .frame(maxWidth: .infinity, minHeight: 52)
+            }
+            .buttonStyle(.borderedProminent)
+            .tint(promptYellow)
+            .foregroundStyle(.black)
+            HStack(spacing: 12) {
+                Button {
+                    confirm = .retake
+                } label: {
+                    Label("Retake", systemImage: "arrow.counterclockwise")
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                }
+                .buttonStyle(.bordered)
+                Button(role: .destructive) {
+                    confirm = .delete
+                } label: {
+                    Label("Delete", systemImage: "trash")
+                        .frame(maxWidth: .infinity, minHeight: 46)
+                }
+                .buttonStyle(.bordered)
+            }
+            Text("Nothing is saved until you tap Keep.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+        }
+        .padding()
+        .background(Color.black.ignoresSafeArea())
+        .onAppear {
+            let p = AVPlayer(url: url)
+            player = p
+            p.play()
+        }
+        .onDisappear { player?.pause() }
+        .confirmationDialog(confirm == .retake ? "Discard this take and record again?" : "Delete this take?",
+                            isPresented: Binding(get: { confirm != nil }, set: { if !$0 { confirm = nil } }),
+                            titleVisibility: .visible) {
+            Button(confirm == .retake ? "Discard and retake" : "Delete", role: .destructive) {
+                player?.pause()
+                let kind = confirm
+                confirm = nil
+                if kind == .retake { onRetake() } else { onDelete() }
+            }
+            Button("Cancel", role: .cancel) { confirm = nil }
+        }
+    }
+}
+
+// MARK: - Quick settings while recording
+
+struct QuickSettings: View {
+    @EnvironmentObject var store: ScriptStore
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            Text("Prompter settings").font(.headline)
+            SettingSlider(title: "Speed", value: $store.settings.wpm, range: 60...260, step: 5,
+                          label: "\(Int(store.settings.wpm)) words/min")
+            SettingSlider(title: "Text size", value: $store.settings.textSize, range: 0.6...1.6, step: 0.05,
+                          label: "\(Int((store.settings.textSize * 100).rounded()))%")
+            SettingSlider(title: "Window darkness", value: $store.settings.boxOpacity, range: 0.3...1.0, step: 0.05,
+                          label: "\(Int((store.settings.boxOpacity * 100).rounded()))%")
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Countdown").bold()
+                Picker("Countdown", selection: $store.settings.countdown) {
+                    Text("5‑4‑3‑2‑1").tag(5)
+                    Text("3‑2‑1").tag(3)
+                    Text("Off").tag(0)
+                }
+                .pickerStyle(.segmented)
+            }
+        }
+        .padding(20)
+    }
+}
+
+struct SettingSlider: View {
+    let title: String
+    @Binding var value: Double
+    let range: ClosedRange<Double>
+    let step: Double
+    let label: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text(title).bold()
+                Spacer()
+                Text(label).monospacedDigit().foregroundStyle(promptYellow)
+            }
+            Slider(value: $value, in: range, step: step)
+        }
     }
 }

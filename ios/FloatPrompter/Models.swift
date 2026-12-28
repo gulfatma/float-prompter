@@ -5,6 +5,29 @@ struct Script: Identifiable, Codable, Equatable {
     var title: String
     var text: String
     var updated: Date = Date()
+    var favorite: Bool = false
+
+    init(title: String, text: String) {
+        self.title = title
+        self.text = text
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decodeIfPresent(UUID.self, forKey: .id) ?? UUID()
+        title = try c.decodeIfPresent(String.self, forKey: .title) ?? ""
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        updated = try c.decodeIfPresent(Date.self, forKey: .updated) ?? Date()
+        favorite = try c.decodeIfPresent(Bool.self, forKey: .favorite) ?? false
+    }
+
+    /// First few words, used when a script has no title.
+    static func autoTitle(for text: String) -> String {
+        text.replacingOccurrences(of: "**", with: " ")
+            .split(whereSeparator: { $0.isWhitespace })
+            .prefix(5)
+            .joined(separator: " ")
+    }
 
     var wordCount: Int {
         text.replacingOccurrences(of: "**", with: " ")
@@ -60,6 +83,13 @@ struct PrompterSettings: Codable, Equatable {
     var quality: VideoQuality = .uhd30
     var hdr: Bool = true
     var mirrorVideo: Bool = true
+    /// 1.0 = normal (3 lines in the window). Bigger = larger text.
+    var textSize: Double = 1.0
+    /// How dark the text window is over the camera (0.3 = see-through, 1 = solid black).
+    var boxOpacity: Double = 0.8
+
+    /// Number of lines that fit in the window for the chosen text size.
+    var linesVisible: Double { 3.0 / min(max(textSize, 0.5), 2.0) }
 
     init() {}
 
@@ -73,6 +103,8 @@ struct PrompterSettings: Codable, Equatable {
         quality = try c.decodeIfPresent(VideoQuality.self, forKey: .quality) ?? .uhd30
         hdr = try c.decodeIfPresent(Bool.self, forKey: .hdr) ?? true
         mirrorVideo = try c.decodeIfPresent(Bool.self, forKey: .mirrorVideo) ?? true
+        textSize = try c.decodeIfPresent(Double.self, forKey: .textSize) ?? (3.0 / Double(max(1, lines)))
+        boxOpacity = try c.decodeIfPresent(Double.self, forKey: .boxOpacity) ?? 0.8
     }
 }
 
@@ -117,12 +149,29 @@ final class ScriptStore: ObservableObject {
         }
         scripts.sort { $0.updated > $1.updated }
         var removed = false
-        while scripts.count > Self.maxScripts {
-            scripts.removeLast()
+        // over the limit: remove the oldest script that is not a favourite
+        while scripts.count > Self.maxScripts,
+              let i = scripts.lastIndex(where: { !$0.favorite }) {
+            scripts.remove(at: i)
             removed = true
         }
         saveScripts()
         return removed
+    }
+
+    /// Makes a new script from pasted or imported text.
+    @discardableResult
+    func add(text: String) -> Script {
+        let body = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let s = Script(title: Script.autoTitle(for: body), text: body)
+        upsert(s)
+        return script(s.id) ?? s
+    }
+
+    func toggleFavorite(_ id: UUID) {
+        guard let i = scripts.firstIndex(where: { $0.id == id }) else { return }
+        scripts[i].favorite.toggle()
+        saveScripts()
     }
 
     func delete(_ id: UUID) {

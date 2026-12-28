@@ -18,7 +18,7 @@ struct PrompterLayout {
 
     let lines: [[Run]]
     let words: Int
-    let linesVisible: Int
+    let linesVisible: Double
     let padY: CGFloat = 26
     let padX: CGFloat = 44
     let lineHeight: CGFloat
@@ -29,7 +29,7 @@ struct PrompterLayout {
         .systemFont(ofSize: size, weight: highlight ? .bold : .semibold)
     }
 
-    init(text: String, linesVisible: Int) {
+    init(text: String, linesVisible: Double) {
         self.linesVisible = max(1, linesVisible)
         let lh = (Self.LH - 2 * 26) / CGFloat(self.linesVisible)
         lineHeight = lh
@@ -102,7 +102,7 @@ struct PrompterLayout {
         } else {
             let off = CGFloat(max(0, t - timing.start) * timing.pps)
             let first = max(0, Int(off / lineHeight) - 1)
-            let last = min(lines.count, first + linesVisible + 3)
+            let last = min(lines.count, first + Int(ceil(linesVisible)) + 3)
             let textH = Self.font(false, fontSize).lineHeight
             if first < last {
                 for i in first..<last {

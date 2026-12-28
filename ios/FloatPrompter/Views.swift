@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import UniformTypeIdentifiers
 
 let promptYellow = Color(red: 1.0, green: 0.824, blue: 0.247)
 
@@ -14,6 +15,20 @@ struct ContentView: View {
     @EnvironmentObject var store: ScriptStore
     @State private var path: [UUID] = []
     @State private var editing: EditTarget?
+    @State private var search = ""
+    @State private var importing = false
+    @State private var importError: String?
+
+    private var shown: [Script] {
+        let q = search.trimmingCharacters(in: .whitespaces).lowercased()
+        let list = q.isEmpty ? store.scripts : store.scripts.filter {
+            $0.title.lowercased().contains(q) || $0.text.lowercased().contains(q)
+        }
+        // favourites first, then newest
+        return list.sorted { a, b in
+            a.favorite != b.favorite ? a.favorite : a.updated > b.updated
+        }
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -25,30 +40,87 @@ struct ContentView: View {
                         Label("New script", systemImage: "plus.circle.fill")
                             .font(.headline)
                     }
+                    Button {
+                        if let text = UIPasteboard.general.string,
+                           !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                            path = [store.add(text: text).id]
+                        } else {
+                            importError = "Nothing to paste. Copy your script in Notes or WhatsApp first."
+                        }
+                    } label: {
+                        Label("Paste copied script", systemImage: "doc.on.clipboard")
+                    }
+                    Button {
+                        importing = true
+                    } label: {
+                        Label("Import text file", systemImage: "square.and.arrow.down")
+                    }
+                } footer: {
+                    if let importError {
+                        Text(importError).foregroundStyle(.red)
+                    }
                 }
                 Section {
-                    ForEach(store.scripts) { s in
+                    ForEach(shown) { s in
                         NavigationLink(value: s.id) {
                             VStack(alignment: .leading, spacing: 3) {
-                                Text(s.title.isEmpty ? "Untitled" : s.title)
-                                    .font(.headline)
-                                    .lineLimit(1)
+                                HStack(spacing: 6) {
+                                    if s.favorite {
+                                        Image(systemName: "star.fill")
+                                            .font(.caption)
+                                            .foregroundStyle(promptYellow)
+                                    }
+                                    Text(s.title.isEmpty ? "Untitled" : s.title)
+                                        .font(.headline)
+                                        .lineLimit(1)
+                                }
                                 Text("\(s.wordCount) words · ~\(max(1, Int(Double(s.wordCount) / store.settings.wpm * 60))) sec · \(s.updated.formatted(.relative(presentation: .named)))")
                                     .font(.footnote)
                                     .foregroundStyle(.secondary)
                             }
                             .padding(.vertical, 4)
                         }
+                        .swipeActions(edge: .leading) {
+                            Button {
+                                store.toggleFavorite(s.id)
+                            } label: {
+                                Label(s.favorite ? "Unfavourite" : "Favourite",
+                                      systemImage: s.favorite ? "star.slash" : "star")
+                            }
+                            .tint(promptYellow)
+                        }
                     }
                     .onDelete { offsets in
-                        let ids = offsets.map { store.scripts[$0].id }
+                        let ids = offsets.map { shown[$0].id }
                         ids.forEach { store.delete($0) }
                     }
                 } footer: {
-                    Text("Up to 20 scripts are saved. When you save the 21st, the oldest one is deleted automatically. Swipe a script left to delete it.")
+                    Text("Up to 20 scripts are saved. When you save the 21st, the oldest one is deleted automatically (favourites ⭐ are kept). Swipe right for favourite, swipe left to delete.")
                 }
             }
+            .searchable(text: $search, prompt: "Search scripts")
             .navigationTitle("My Scripts")
+            .fileImporter(isPresented: $importing, allowedContentTypes: [.plainText, .text]) { result in
+                importError = nil
+                guard case let .success(url) = result else { return }
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                if let text = try? String(contentsOf: url, encoding: .utf8),
+                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    path = [store.add(text: text).id]
+                } else {
+                    importError = "This file could not be read as text."
+                }
+            }
+            .onOpenURL { url in
+                // a text file shared to Prompter from another app
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                if let text = try? String(contentsOf: url, encoding: .utf8),
+                   !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    path = [store.add(text: text).id]
+                }
+            }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Text("\(store.scripts.count)/\(ScriptStore.maxScripts)")
@@ -107,7 +179,7 @@ struct EditorView: View {
                         Text(note).font(.footnote).foregroundStyle(promptYellow)
                     }
                 }
-                Text("Main point select करें → **Highlight**। वो teleprompter में yellow दिखेगा। (या खुद लिखें: \\*\\*main point\\*\\*)")
+                Text("Select a main point and tap **Highlight**. It shows in yellow in the teleprompter. (Or type it yourself: \\*\\*main point\\*\\*)")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -140,7 +212,7 @@ struct EditorView: View {
 
     private func highlight() {
         guard let sel = selection, case let .selection(range) = sel.indices, !range.isEmpty else {
-            note = "पहले text select करें"
+            note = "Select some text first"
             return
         }
         let selected = String(text[range])
@@ -160,10 +232,7 @@ struct EditorView: View {
         guard !body.isEmpty else { return }
         var t = title.trimmingCharacters(in: .whitespacesAndNewlines)
         if t.isEmpty {
-            t = body.replacingOccurrences(of: "**", with: " ")
-                .split(whereSeparator: { $0.isWhitespace })
-                .prefix(5)
-                .joined(separator: " ")
+            t = Script.autoTitle(for: body)
         }
         var s = original ?? Script(title: t, text: body)
         s.title = t
@@ -225,7 +294,7 @@ struct PrompterView: View {
                 .buttonStyle(.bordered)
                 .tint(promptYellow)
                 .disabled(!engine.pipPossible && !engine.isPiPActive)
-                Text("Floating window दूसरे apps (जैसे Instagram, Zoom) के ऊपर काम करती है। iPhone के Camera app में iOS इसे रोक देता है, उसके लिए ऊपर वाला **Record with camera** इस्तेमाल करें।")
+                Text("The floating window works over other apps, such as Instagram or Zoom. iOS blocks it in the iPhone Camera app, so use **Record with camera** above for that.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
 
@@ -288,13 +357,10 @@ struct PrompterView: View {
                 }
                 Slider(value: $store.settings.wpm, in: 60...260, step: 5)
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Lines in window").bold()
-                Picker("Lines", selection: $store.settings.lines) {
-                    ForEach([2, 3, 4], id: \.self) { Text("\($0)").tag($0) }
-                }
-                .pickerStyle(.segmented)
-            }
+            SettingSlider(title: "Text size", value: $store.settings.textSize, range: 0.6...1.6, step: 0.05,
+                          label: "\(Int((store.settings.textSize * 100).rounded()))% · ~\(String(format: "%.1f", store.settings.linesVisible)) lines")
+            SettingSlider(title: "Window darkness", value: $store.settings.boxOpacity, range: 0.3...1.0, step: 0.05,
+                          label: "\(Int((store.settings.boxOpacity * 100).rounded()))%")
             VStack(alignment: .leading, spacing: 6) {
                 Text("Countdown").bold()
                 Picker("Countdown", selection: $store.settings.countdown) {
@@ -315,7 +381,7 @@ struct PrompterView: View {
                     ForEach(OrientationMode.allCases) { Text($0.label).tag($0) }
                 }
                 .pickerStyle(.segmented)
-                Text("Auto: phone घुमाते ही floating window का text भी घूम जाएगा, Camera खुला हो तब भी।")
+                Text("Auto: the text turns when you turn the phone.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -329,7 +395,7 @@ struct PrompterView: View {
             Toggle(isOn: $store.settings.hdr) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("HDR video").bold()
-                    Text("iPhone Camera app जैसा। Colors ज़्यादा bright और rich।")
+                    Text("Like the iPhone Camera app. Brighter, richer colours.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -337,7 +403,7 @@ struct PrompterView: View {
             Toggle(isOn: $store.settings.mirrorVideo) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Mirror video (selfie)").bold()
-                    Text("Camera app की तरह front video को mirror करके save करें।")
+                    Text("Save the front camera video mirrored, like the Camera app.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -345,7 +411,7 @@ struct PrompterView: View {
             Toggle(isOn: $store.settings.mirror) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Mirror text").bold()
-                    Text("सिर्फ़ glass वाले prompter के लिए। आपको इसकी ज़रूरत नहीं।")
+                    Text("Only for a glass (beam-splitter) prompter. You don't need it.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -357,13 +423,13 @@ struct PrompterView: View {
 
     private var stepsCard: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("कैसे इस्तेमाल करें").bold()
-            Text("1. **Record with camera** दबाएँ। पूरी screen पर आपका camera दिखेगा।")
-            Text("2. Text window को उंगली से front camera के पास खींचें। Pinch करके छोटा/बड़ा करें।")
-            Text("3. लाल **Record** button दबाएँ → countdown → recording शुरू और text चलने लगेगा।")
-            Text("4. Window पर tap = pause/play। नीचे के buttons से text पीछे/आगे।")
-            Text("5. फिर से लाल button = stop। Video अपने-आप **Photos** में save होगी।")
-            Text("6. Phone horizontal करें तो camera और text दोनों घूम जाएँगे।")
+            Text("How to use").bold()
+            Text("1. Tap **Record with camera**. Your camera fills the screen.")
+            Text("2. Drag the yellow ✥ handle to move the text window near the front camera. Pinch to resize. It stays where you put it next time.")
+            Text("3. Tap the red **Record** button → countdown → recording starts and the text scrolls.")
+            Text("4. Slide the text up or down with your finger. Tap the window to pause or play.")
+            Text("5. Use **A− / A+** for text size and 🐢 / 🐇 for speed. The ⚙︎ button has more settings.")
+            Text("6. Tap the red button again to stop. Watch the take, then choose **Keep**, **Retake** or **Delete**.")
         }
         .font(.subheadline)
         .padding()
